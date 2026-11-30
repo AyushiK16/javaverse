@@ -15,35 +15,44 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Exports a session's snapshots from SnapshotRepository to a JSON file
- * and imports snapshots back from a JSON file using Gson.
+ * Exports snapshots to a pretty-printed JSON file and imports them back using Gson
+ * so a future UI or external tool can read execution timelines easily.
  */
 public class SessionExporter {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Type SNAPSHOT_LIST_TYPE = new TypeToken<List<Snapshot>>() {}.getType();
 
     /**
-     * Loads all snapshots for the given session and writes them as formatted JSON to filePath.
+     * Loads all snapshots for the given session from a repository and writes them
+     * as pretty-printed JSON to filePath.
      */
     public static void exportToJson(SnapshotRepository repo, long sessionId, String filePath) {
         if (repo == null) {
             throw new IllegalArgumentException("SnapshotRepository cannot be null");
         }
+        List<Snapshot> snapshots = repo.getAllSnapshots(sessionId);
+        exportToJson(snapshots, filePath);
+    }
+
+    /**
+     * Writes a List<Snapshot> directly to a pretty-printed JSON file using Gson.
+     */
+    public static void exportToJson(List<Snapshot> snapshots, String filePath) {
         if (filePath == null || filePath.isBlank()) {
             throw new IllegalArgumentException("filePath cannot be null or blank");
         }
 
-        List<Snapshot> snapshots = repo.getAllSnapshots(sessionId);
+        List<Snapshot> safeList = (snapshots == null) ? new ArrayList<>() : snapshots;
         Path path = Paths.get(filePath);
 
         try {
             if (path.getParent() != null) {
                 Files.createDirectories(path.getParent());
             }
-            String json = GSON.toJson(snapshots, SNAPSHOT_LIST_TYPE);
+            String json = GSON.toJson(safeList, SNAPSHOT_LIST_TYPE);
             Files.writeString(path, json, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new RuntimeException("Failed to export session " + sessionId + " to JSON: " + filePath, e);
+            throw new RuntimeException("Failed to export snapshots to JSON: " + filePath, e);
         }
     }
 

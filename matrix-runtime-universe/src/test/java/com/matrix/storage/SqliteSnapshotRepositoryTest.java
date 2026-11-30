@@ -120,23 +120,31 @@ class SqliteSnapshotRepositoryTest {
     }
 
     @Test
-    void testSaveAndLoadThousandSnapshotsPerformance() {
+    void testSaveAndLoadFiveThousandSnapshotsPerformance() {
         SqliteSnapshotRepository repo = new SqliteSnapshotRepository(":memory:");
         try {
-            List<Snapshot> bulk = FakeSnapshotFactory.createBulkSnapshots(1000);
+            List<Snapshot> bulk = FakeSnapshotFactory.createBulkSnapshots(5000);
             long sessionId = repo.createSession("BulkApp.java", "class BulkApp {}");
 
-            long startMs = System.currentTimeMillis();
+            long saveStartMs = System.currentTimeMillis();
             repo.saveSnapshots(sessionId, bulk);
-            long elapsedMs = System.currentTimeMillis() - startMs;
+            long saveElapsedMs = System.currentTimeMillis() - saveStartMs;
 
-            assertEquals(1000, repo.getStepCount(sessionId));
+            assertEquals(5000, repo.getStepCount(sessionId));
+
+            long loadStartMs = System.currentTimeMillis();
             List<Snapshot> loaded = repo.getAllSnapshots(sessionId);
-            assertEquals(1000, loaded.size());
-            assertSnapshotsEqual(bulk.get(0), loaded.get(0));
-            assertSnapshotsEqual(bulk.get(999), loaded.get(999));
+            long loadElapsedMs = System.currentTimeMillis() - loadStartMs;
 
-            assertTrue(elapsedMs < 10_000, "Saving 1000 snapshots took too long: " + elapsedMs + " ms");
+            System.out.println("5,000 snapshots saved in " + saveElapsedMs + " ms, loaded in " + loadElapsedMs + " ms.");
+
+            assertEquals(5000, loaded.size());
+            assertSnapshotsEqual(bulk.get(0), loaded.get(0));
+            assertSnapshotsEqual(bulk.get(2500), loaded.get(2500));
+            assertSnapshotsEqual(bulk.get(4999), loaded.get(4999));
+
+            assertTrue(saveElapsedMs < 15_000, "Saving 5000 snapshots took too long: " + saveElapsedMs + " ms");
+            assertTrue(loadElapsedMs < 15_000, "Loading 5000 snapshots took too long: " + loadElapsedMs + " ms");
         } finally {
             repo.getDatabaseManager().close();
         }
