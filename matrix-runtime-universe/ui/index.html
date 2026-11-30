@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matrix Runtime Universe</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --panel2: #1c2128; --line: #30363d;
+    --text: #e6edf3; --muted: #8b949e;
+    --green: #3fb950; --blue: #58a6ff; --purple: #d2a8ff;
+    --orange: #d29922; --red: #f85149; --teal: #56d4dd;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px;
+           border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; color: var(--green); letter-spacing: .5px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+       color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  select, button { background: var(--panel); color: var(--text); border: 1px solid var(--line);
+                   border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover, select:hover { border-color: var(--green); }
+  #controls { display: flex; align-items: center; gap: 10px; padding: 12px 20px; flex-wrap: wrap; }
+  #slider { flex: 1; accent-color: var(--green); min-width: 80px; }
+  #stepLabel { text-align: right; color: var(--muted); white-space: nowrap; }
+  #stats { display: flex; gap: 12px; padding: 0 20px 12px; flex-wrap: wrap; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
+  .tile b { font-size: 18px; margin-left: 6px; }
+  .tile.live b { color: var(--green); }
+  .tile.unreachable b { color: var(--orange); }
+  .tile.collected b { color: var(--red); }
+  .tile.gc { border-color: var(--purple); color: var(--purple); }
+
+  #board { position: relative; display: grid; grid-template-columns: 300px 290px; gap: 120px;
+           padding: 8px 140px 24px 20px; align-items: start; }
+  #arrows { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+  #stack { display: flex; flex-direction: column-reverse; }
+  #heap { display: flex; flex-direction: column; gap: 14px; }
+  .msg { padding: 20px; color: var(--orange); }
+
+  .frame, .obj, .statics { background: var(--panel); border: 1px solid var(--line);
+                           border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
+  #heap .obj { margin-bottom: 0; }
+  .title { padding: 6px 10px; font-weight: 600; background: var(--panel2);
+           border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; }
+  .row { padding: 4px 10px; font: 13px ui-monospace, Consolas, monospace; }
+  .row .k { color: var(--muted); }
+  .row.ref { border-left: 3px solid var(--blue); }
+  .row.ref .v { color: var(--blue); }
+  .row.empty { color: var(--muted); font-style: italic; }
+  .frame.active { border-color: var(--blue); }
+
+  .obj.live { border-color: var(--green); }
+  .obj.unreachable { border-color: var(--orange); border-style: dashed; opacity: .65; }
+  .obj.collected { border-color: var(--red); border-style: dashed; opacity: .4; }
+  .obj.collected .title span:first-child { text-decoration: line-through; }
+  .title span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { white-space: nowrap; flex-shrink: 0; font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid currentColor; }
+  .live .badge { color: var(--green); }
+  .unreachable .badge { color: var(--orange); }
+  .collected .badge { color: var(--red); }
+
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes pulseG { from { box-shadow: 0 0 0 0 rgba(63,185,80,.8); } to { box-shadow: 0 0 0 14px rgba(63,185,80,0); } }
+  @keyframes pulseO { from { box-shadow: 0 0 0 0 rgba(210,153,34,.8); } to { box-shadow: 0 0 0 14px rgba(210,153,34,0); } }
+  @keyframes pulseR { from { box-shadow: 0 0 0 0 rgba(248,81,73,.8); } to { box-shadow: 0 0 0 14px rgba(248,81,73,0); } }
+  .is-new { animation: fadeIn .6s; }
+  .changed.live { animation: pulseG .9s; }
+  .changed.unreachable { animation: pulseO .9s; }
+  .changed.collected { animation: pulseR .9s; }
+
+  .edge { fill: none; stroke-width: 2; }
+  .edge.stack { stroke: var(--blue); }
+  .edge.static { stroke: var(--purple); }
+  .edge.object { stroke: var(--muted); }
+  .edge.is-new { animation: fadeIn .6s; }
+
+  #bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 0 20px 30px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 3px 0; }
+  .none { color: var(--muted); font-style: italic; }
+  .tag { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px;
+         margin-right: 6px; color: #0d1117; }
+  .c-frame { background: var(--blue); } .c-create { background: var(--green); }
+  .c-ref { background: var(--teal); } .c-value { background: var(--muted); }
+  .c-unreach { background: var(--orange); } .c-gc { background: var(--purple); }
+  .c-collected { background: var(--red); }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+        padding: 10px; min-height: 60px; margin: 0; white-space: pre-wrap; }
+
+  @media (max-width: 800px) {
+    #board { grid-template-columns: 1fr; gap: 20px; padding-right: 20px; }
+    #bottom { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Matrix Runtime Universe</h1>
+  <select id="session" aria-label="Recording"></select>
+</header>
+
+<div id="controls">
+  <button id="prev">&#9664; Prev</button>
+  <button id="play">&#9654; Play</button>
+  <button id="next">Next &#9654;</button>
+  <input type="range" id="slider" min="0" max="0" value="0" aria-label="Time slider">
+  <span id="stepLabel"></span>
+</div>
+<div id="stats"></div>
+
+<main id="board">
+  <svg id="arrows"></svg>
+  <section>
+    <h2>Stack (newest on top)</h2>
+    <div id="stack"></div>
+    <h2>Static fields</h2>
+    <div id="statics"></div>
+  </section>
+  <section>
+    <h2>Heap</h2>
+    <div id="heap"></div>
+  </section>
+</main>
+
+<div id="bottom">
+  <section><h2>Events at this step</h2><ul id="events"></ul></section>
+  <section><h2>Console output</h2><pre id="console"></pre></section>
+</div>
+
+<script src="data.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const sessions = window.MATRIX_SESSIONS;
+
+  if (!sessions || !Object.keys(sessions).length) {
+    $('board').innerHTML = '<p class="msg">No data found. Create ui/data.js first (run the export step), then reload this page.</p>';
+    return;
+  }
+
+  const esc = s => String(s).replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const shortName = n => String(n || '?').split('.').pop();
+  const edgeKey = e => e.sourceKind + ':' + e.sourceId + ':' + e.label;
+  const eventClass = t => t.indexOf('FRAME') === 0 ? 'c-frame'
+    : t === 'OBJECT_CREATED' ? 'c-create'
+    : t.indexOf('REFERENCE') === 0 ? 'c-ref'
+    : t === 'VALUE_CHANGED' ? 'c-value'
+    : t === 'OBJECT_UNREACHABLE' ? 'c-unreach'
+    : t === 'GC_RUN' ? 'c-gc' : 'c-collected';
+
+  const DEFS = ['stack:#58a6ff', 'static:#d2a8ff', 'object:#8b949e'].map(function (p) {
+    const kind = p.split(':')[0], color = p.split(':')[1];
+    return '<marker id="m-' + kind + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" ' +
+           'markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="' + color + '"/></marker>';
+  }).join('');
+
+  let snaps = [];
+  let index = -1;
+  let timer = null;
+  let lastSnap = null, lastPrevEdges = null;
+
+  // ---------- drawing ----------
+  function row(k, v, srcKey) {
+    if (srcKey) {
+      return '<div class="row ref" data-src="' + esc(srcKey) + '"><span class="k">' + esc(k) +
+             '</span> &rarr; <span class="v">#' + esc(v) + '</span></div>';
+    }
+    return '<div class="row"><span class="k">' + esc(k) + '</span> = <span class="v">' + esc(v) + '</span></div>';
+  }
+
+  function render(s, prev) {
+    const prevStatus = prev ? new Map(prev.heap.map(o => [o.id, o.status])) : null;
+    const prevEdges = prev ? new Set(prev.edges.map(edgeKey)) : null;
+    const prevDepth = prev ? prev.stack.length : null;
+
+    // stack
+    $('stack').innerHTML = s.stack.map(function (f, i) {
+      let rows = '';
+      Object.entries(f.primitiveLocals || {}).forEach(([k, v]) => rows += row(k, v));
+      Object.entries(f.referenceLocals || {}).forEach(([k, v]) => rows += row(k, v, 'STACK:' + i + ':' + k));
+      const cls = 'frame' + (i === s.stack.length - 1 ? ' active' : '') +
+                  (prev && i >= prevDepth ? ' is-new' : '');
+      return '<div class="' + cls + '"><div class="title"><span>' + esc(f.className) + '.' +
+             esc(f.methodName) + '()</span></div>' +
+             (rows || '<div class="row empty">(no variables)</div>') + '</div>';
+    }).join('') || '<p class="none">(empty)</p>';
+
+    // statics
+    const st = Object.entries(s.staticReferences || {});
+    $('statics').innerHTML = st.length
+      ? '<div class="statics">' + st.map(([k, v]) => row(k, v, 'STATIC:-1:' + k)).join('') + '</div>'
+      : '<p class="none">(none)</p>';
+
+    // heap
+    $('heap').innerHTML = s.heap.map(function (o) {
+      let rows = '';
+      Object.entries(o.primitiveFields || {}).forEach(([k, v]) => rows += row(k, v));
+      Object.entries(o.referenceFields || {}).forEach(([k, v]) => rows += row(k, v, 'OBJECT:' + o.id + ':' + k));
+      const status = String(o.status).toLowerCase();
+      let cls = 'obj ' + status;
+      if (prev && !prevStatus.has(o.id)) cls += ' is-new';
+      else if (prev && prevStatus.get(o.id) !== o.status) cls += ' changed';
+      return '<div class="' + cls + '" id="obj-' + o.id + '"><div class="title"><span>#' + o.id + ' ' +
+             esc(shortName(o.className)) + '</span><span class="badge">' + esc(o.status) + '</span></div>' +
+             (rows || '<div class="row empty">(no fields)</div>') + '</div>';
+    }).join('') || '<p class="none">(no objects yet)</p>';
+
+    // stats
+    const stats = s.stats || {};
+    const gc = s.events.some(e => e.type === 'GC_RUN');
+    $('stats').innerHTML =
+      '<div class="tile live">Live<b>' + (stats.liveObjects || 0) + '</b></div>' +
+      '<div class="tile unreachable">Unreachable<b>' + (stats.unreachableObjects || 0) + '</b></div>' +
+      '<div class="tile collected">Collected so far<b>' + (stats.collectedSoFar || 0) + '</b></div>' +
+      '<div class="tile">Stack depth<b>' + (stats.stackDepth || 0) + '</b></div>' +
+      (gc ? '<div class="tile gc">Garbage collection ran</div>' : '');
+
+    // events + console
+    $('events').innerHTML = s.events.length
+      ? s.events.map(e => '<li><span class="tag ' + eventClass(e.type) + '">' + esc(e.type) + '</span>' +
+                          esc(e.description) + '</li>').join('')
+      : '<li class="none">Nothing happened at this step.</li>';
+    $('console').textContent = s.consoleOutput ||
+      '(empty - the tracer does not capture System.out yet)';
+
+    $('stepLabel').textContent = 'Step ' + s.stepNumber + ' of ' + (snaps.length - 1) +
+                                 '  ·  line ' + s.lineNumber;
+    $('slider').value = index;
+
+    lastSnap = s; lastPrevEdges = prevEdges;
+    requestAnimationFrame(drawArrows);
+  }
+
+  function drawArrows() {
+    if (!lastSnap) return;
+    const board = $('board'), svg = $('arrows');
+    const b = board.getBoundingClientRect();
+    svg.setAttribute('width', board.clientWidth);
+    svg.setAttribute('height', board.clientHeight);
+
+    const sources = new Map();
+    board.querySelectorAll('[data-src]').forEach(el => sources.set(el.getAttribute('data-src'), el));
+
+    let html = '<defs>' + DEFS + '</defs>';
+    lastSnap.edges.forEach(function (e) {
+      const key = edgeKey(e);
+      const from = sources.get(key);
+      const to = document.getElementById('obj-' + e.targetId);
+      if (!from || !to) return;
+      const fr = from.getBoundingClientRect(), tr = to.getBoundingClientRect();
+      const sx = fr.right - b.left, sy = fr.top + fr.height / 2 - b.top;
+      const ty = tr.top + 18 - b.top;
+      const dx = 40 + Math.min(100, Math.abs(tr.left - fr.right) / 2);
+      let ex, c2x;
+      if (tr.left >= fr.right) { ex = tr.left - b.left; c2x = ex - dx; }
+      else { ex = tr.right - b.left; c2x = ex + dx; }
+      const kind = e.sourceKind.toLowerCase();
+      const isNew = lastPrevEdges && !lastPrevEdges.has(key) ? ' is-new' : '';
+      html += '<path class="edge ' + kind + isNew + '" marker-end="url(#m-' + kind + ')" d="M' + sx + ',' + sy +
+              ' C' + (sx + dx) + ',' + sy + ' ' + c2x + ',' + ty + ' ' + ex + ',' + ty + '"/>';
+    });
+    svg.innerHTML = html;
+  }
+
+  // ---------- controls ----------
+  function go(i) {
+    i = Math.max(0, Math.min(snaps.length - 1, i));
+    const animate = index >= 0 && i === index + 1;
+    const prev = animate ? snaps[index] : null;
+    index = i;
+    render(snaps[i], prev);
+  }
+
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; }
+    $('play').innerHTML = '&#9654; Play';
+  }
+
+  function play() {
+    if (timer) { stop(); return; }
+    if (index >= snaps.length - 1) go(0);
+    $('play').innerHTML = '&#10074;&#10074; Pause';
+    timer = setInterval(function () {
+      if (index >= snaps.length - 1) { stop(); return; }
+      go(index + 1);
+    }, 900);
+  }
+
+  function loadSession(name) {
+    stop();
+    snaps = sessions[name];
+    index = -1;
+    $('slider').max = Math.max(0, snaps.length - 1);
+    go(0);
+  }
+
+  const select = $('session');
+  Object.keys(sessions).forEach(n => select.add(new Option(n, n)));
+  select.addEventListener('change', () => loadSession(select.value));
+  $('prev').addEventListener('click', () => { stop(); go(index - 1); });
+  $('next').addEventListener('click', () => { stop(); go(index + 1); });
+  $('play').addEventListener('click', play);
+  $('slider').addEventListener('input', e => { stop(); go(Number(e.target.value)); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowRight') { stop(); go(index + 1); }
+    if (e.key === 'ArrowLeft') { stop(); go(index - 1); }
+  });
+  window.addEventListener('resize', drawArrows);
+
+  loadSession(select.value);
+})();
+</script>
+</body>
+</html>
